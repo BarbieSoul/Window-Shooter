@@ -48,7 +48,7 @@ Controles:
     Clic o teclas 1-2-3 -> elegir mejora (las tarjetas salen en la ventana principal)
     P                   -> pausa
     M                   -> silenciar / activar el sonido
-    Clic en JUGAR       -> empezar (el menú muestra el récord, que se guarda entre sesiones)
+    Clic en PLAY        -> empezar (el menú muestra el récord, que se guarda entre sesiones)
     Barra de volumen    -> arrastrarla, rueda del mouse o flechas ← → en el menú
     ESPACIO / clic      -> volver al menú después de perder
     ESC                 -> salir
@@ -180,32 +180,32 @@ ENEMIGOS = {
 # aparezca en cada sorteo (las comunes no se sortean: rellenan).
 ORDEN_RAREZAS = ["comun", "rara", "legendaria", "mitica"]
 RAREZAS = {
-    "comun":      dict(nombre="COMÚN", prob=None, color=(90, 160, 250)),
-    "rara":       dict(nombre="RARA", prob=0.30, color=(240, 200, 80)),
-    "legendaria": dict(nombre="LEGENDARIA", prob=0.15, color=(185, 110, 245)),
-    "mitica":     dict(nombre="MÍTICA", prob=0.05, color=(245, 70, 70)),
+    "comun":      dict(nombre="COMMON", prob=None, color=(90, 160, 250)),
+    "rara":       dict(nombre="RARE", prob=0.30, color=(240, 200, 80)),
+    "legendaria": dict(nombre="LEGENDARY", prob=0.15, color=(185, 110, 245)),
+    "mitica":     dict(nombre="MYTHIC", prob=0.05, color=(245, 70, 70)),
 }
 
 # maximo = nivel tope (las que no lo tienen se limitan por otra regla)
 MEJORAS = {
-    "cadencia":     dict(titulo="Cadencia +", desc="Disparás un 25% más rápido", rareza="comun"),
-    "multidisparo": dict(titulo="Multidisparo", desc="+1 disparo simultáneo", rareza="comun"),
-    "perforacion":  dict(titulo="Perforación", desc="Las balas atraviesan 1 enemigo más",
+    "cadencia":     dict(titulo="Fire rate +", desc="Shoot 25% faster", rareza="comun"),
+    "multidisparo": dict(titulo="Multishot", desc="+1 bullet per shot", rareza="comun"),
+    "perforacion":  dict(titulo="Piercing", desc="Bullets go through 1 more enemy",
                          rareza="comun", maximo=5),
-    "critico":      dict(titulo="Crítico", desc="+10% de chance de hacer doble daño",
+    "critico":      dict(titulo="Critical hits", desc="+10% chance to deal double damage",
                          rareza="comun", maximo=5),
-    "escudo":       dict(titulo="Escudo", desc="Para 1 golpe y explota: 3 de daño a todos",
+    "escudo":       dict(titulo="Shield", desc="Blocks 1 hit, then explodes: 3 damage to all",
                          rareza="rara"),
-    "rebote":       dict(titulo="Rebote", desc="Tras impactar, la bala salta a otro enemigo",
+    "rebote":       dict(titulo="Ricochet", desc="Bullets bounce to another enemy on hit",
                          rareza="rara", maximo=5),
-    "reaccion":     dict(titulo="Reacción en cadena", desc="Los enemigos explotan al morir",
+    "reaccion":     dict(titulo="Chain reaction", desc="Enemies explode when they die",
                          rareza="rara", maximo=5),
-    "velocidad":    dict(titulo="Velocidad +", desc="Te movés un 15% más rápido",
+    "velocidad":    dict(titulo="Speed +", desc="Move 15% faster",
                          rareza="rara", maximo=4),
-    "vida":         dict(titulo="Vida extra", desc="+1 vida", rareza="legendaria"),
-    "recarga":      dict(titulo="Recarga de escudo", desc="Recuperás capas de escudo con el tiempo",
+    "vida":         dict(titulo="Extra life", desc="+1 life", rareza="legendaria"),
+    "recarga":      dict(titulo="Shield recharge", desc="Shield layers come back over time",
                          rareza="legendaria", maximo=3),
-    "division":     dict(titulo="División", desc="Al impactar, la bala se divide en 2",
+    "division":     dict(titulo="Split shot", desc="Bullets split in 2 on hit",
                          rareza="legendaria", maximo=1),
 }
 # Mejoras que se muestran en el HUD con su ícono y su nivel
@@ -1304,26 +1304,26 @@ class Juego:
         n = self.niveles[mejora]
         if mejora == "cadencia":
             nueva = max(CADENCIA_MINIMA, j.cadencia * FACTOR_CADENCIA)
-            return f"{FPS / j.cadencia:.1f} -> {FPS / nueva:.1f} tiros/s"
+            return f"{FPS / j.cadencia:.1f} -> {FPS / nueva:.1f} shots/s"
         if mejora == "multidisparo":
-            return f"{j.disparos} -> {j.disparos + 1} disparos"
+            return f"{j.disparos} -> {j.disparos + 1} bullets"
         if mejora == "vida":
-            return f"{j.vidas} -> {j.vidas + 1} vidas"
+            return f"{j.vidas} -> {j.vidas + 1} lives"
         if mejora == "escudo":
-            return f"{j.escudo} -> {j.escudo + 1} capas"
+            return f"layers: {j.escudo} -> {j.escudo + 1}"
         if mejora == "perforacion":
-            return f"atraviesa {n} -> {n + 1}"
+            return f"pierces {n} -> {n + 1}"
         if mejora == "critico":
-            return f"{n * 10}% -> {(n + 1) * 10}% crítico"
+            return f"{n * 10}% -> {(n + 1) * 10}% crit"
         if mejora == "rebote":
-            return f"{n} -> {n + 1} rebotes"
+            return f"bounces: {n} -> {n + 1}"
         if mejora == "reaccion":
-            return f"radio {self.radio_reaccion(n + 1)}, daño {n + 1}"
+            return f"radius {self.radio_reaccion(n + 1)}, damage {n + 1}"
         if mejora == "velocidad":
             return f"+{n * 15}% -> +{(n + 1) * 15}%"
         if mejora == "recarga":
-            return f"1 capa cada {RECARGA_ESCUDO_SEG[n]}s"
-        return f"{DIVISIONES} divisiones por bala"  # división
+            return f"1 layer every {RECARGA_ESCUDO_SEG[n]}s"
+        return f"{DIVISIONES} splits per bullet"  # división
 
     def aplicar_mejora(self, mejora):
         """Aplica la mejora elegida y vuelve al juego (o encadena otra subida de nivel)."""
@@ -1383,17 +1383,17 @@ class Juego:
     # --- Menú inicial -----------------------------------------------------------
 
     def rect_boton(self):
-        """Rectángulo del botón JUGAR, en coordenadas de la ventana principal."""
+        """Rectángulo del botón PLAY, en coordenadas de la ventana principal."""
         ancho_v, alto_v = self.principal.ventana.size
         return pygame.Rect(ancho_v // 2 - 90, alto_v // 2 - 22, 180, 50)
 
     def rect_volumen(self):
-        """Riel de la barra de volumen (debajo del botón JUGAR)."""
+        """Riel de la barra de volumen (debajo del botón PLAY)."""
         boton = self.rect_boton()
         return pygame.Rect(boton.left + 10, boton.bottom + 48, boton.width - 20, 8)
 
     def clic_menu(self):
-        """Clic en el menú: JUGAR arranca la partida; en la barra empieza a mover el volumen."""
+        """Clic en el menú: PLAY arranca la partida; en la barra empieza a mover el volumen."""
         pos = self.mouse_en_principal()
         if self.rect_boton().collidepoint(pos):
             self.empezar_partida()
@@ -1431,7 +1431,7 @@ class Juego:
         self.iniciar_cuenta()
 
     def revisar_hover_menu(self):
-        """Hace un "tic" cuando el mouse entra al botón JUGAR."""
+        """Hace un "tic" cuando el mouse entra al botón PLAY."""
         encima = self.rect_boton().collidepoint(self.mouse_en_principal())
         if encima and not self.boton_hover:
             self.sonido.play("hover")
@@ -1911,12 +1911,12 @@ class Juego:
                 self.dibujar_menu(p, centro)
         elif self.estado == "pausa":
             self.oscurecer(p)
-            self.texto(p, "PAUSA", centro, self.fuente_grande)
-            self.texto(p, "P para continuar", (centro[0], centro[1] + 34), color=GRIS)
+            self.texto(p, "PAUSED", centro, self.fuente_grande)
+            self.texto(p, "Press P to resume", (centro[0], centro[1] + 34), color=GRIS)
         elif self.estado == "cuenta":
             numero = (self.cuenta + FPS - 1) // FPS  # 3, 2, 1
             self.texto(p, str(numero), centro, self.fuente_enorme, XP_COLOR)
-            self.texto(p, "¡Preparate!", (centro[0], centro[1] + 60), color=GRIS)
+            self.texto(p, "Get ready!", (centro[0], centro[1] + 60), color=GRIS)
         elif self.estado == "mejora":
             self.oscurecer(p)
             if es_principal:
@@ -1926,40 +1926,40 @@ class Juego:
             if not es_principal:
                 return
             self.texto(p, "GAME OVER", (centro[0], centro[1] - 60), self.fuente_grande, (235, 80, 80))
-            self.texto(p, f"Sobreviviste {self.formato_tiempo(self.tiempo)}", (centro[0], centro[1] - 18))
+            self.texto(p, f"You survived {self.formato_tiempo(self.tiempo)}", (centro[0], centro[1] - 18))
             if self.nuevo_record:
-                self.texto(p, "¡Nuevo récord!", (centro[0], centro[1] + 8), color=VIDA_COLOR)
+                self.texto(p, "New best time!", (centro[0], centro[1] + 8), color=VIDA_COLOR)
             else:
-                self.texto(p, f"Récord: {self.formato_tiempo(self.mejor_tiempo)}",
+                self.texto(p, f"Best time: {self.formato_tiempo(self.mejor_tiempo)}",
                            (centro[0], centro[1] + 8), color=GRIS)
-            self.texto(p, f"Nivel {self.nivel}   Ventanas {len(self.vistas)}",
+            self.texto(p, f"Level {self.nivel}   Windows {len(self.vistas)}",
                        (centro[0], centro[1] + 32), self.fuente_chica)
-            self.texto(p, "ESPACIO o clic para volver al menú", (centro[0], centro[1] + 62), color=GRIS)
+            self.texto(p, "SPACE or click to return to the menu", (centro[0], centro[1] + 62), color=GRIS)
 
     def dibujar_menu(self, p, centro):
-        """Pantalla inicial: título, récord guardado, botón JUGAR y controles."""
+        """Pantalla inicial: título, récord guardado, botón PLAY y controles."""
         cx, cy = centro
         dibujar_sprite(p, "logo", (cx, cy - 122))
         if self.mejor_tiempo:
-            self.texto(p, f"Récord: {self.formato_tiempo(self.mejor_tiempo)}", (cx, cy - 60),
+            self.texto(p, f"Best time: {self.formato_tiempo(self.mejor_tiempo)}", (cx, cy - 60),
                        color=ELITE_COLOR)
         else:
-            self.texto(p, "Todavía no hay récord", (cx, cy - 60), color=GRIS)
+            self.texto(p, "No best time yet", (cx, cy - 60), color=GRIS)
 
         mouse = self.mouse_en_principal()
         boton = self.rect_boton()
         encima = boton.collidepoint(mouse)
         dibujar_marco(p, "boton", boton, int(encima))
-        self.texto(p, "JUGAR", boton.center, self.fuente_grande if encima else self.fuente)
+        self.texto(p, "PLAY", boton.center, self.fuente_grande if encima else self.fuente)
 
         # Barra de volumen: riel, parte llena y una perilla que se arrastra
         barra = self.rect_volumen()
         volumen = self.sonido.volumen
         silenciado = self.sonido.silencio or not self.sonido.sonidos
         if silenciado:
-            etiqueta = "Volumen: silenciado (M)" if self.sonido.sonidos else "Sin audio disponible"
+            etiqueta = "Volume: muted (M)" if self.sonido.sonidos else "No audio available"
         else:
-            etiqueta = f"Volumen: {round(volumen * 100)}%"
+            etiqueta = f"Volume: {round(volumen * 100)}%"
         self.texto(p, etiqueta, (cx, barra.top - 16), self.fuente_media, GRIS if silenciado else BLANCO)
         activa = self.arrastrando_volumen or barra.inflate(24, 24).collidepoint(mouse)
         riel = barra.inflate(0, 4)
@@ -1972,13 +1972,13 @@ class Juego:
         self.texto(p, "−", (barra.left - 16, barra.centery - 1), self.fuente, GRIS)
         self.texto(p, "+", (barra.right + 16, barra.centery - 1), self.fuente, GRIS)
 
-        controles = "WASD mover  ·  mouse apuntar  ·  P pausa  ·  M sonido  ·  ESC salir"
+        controles = "WASD move  ·  mouse aim  ·  P pause  ·  M sound  ·  ESC quit"
         self.texto(p, controles, (cx, barra.bottom + 34), self.fuente_chica, GRIS)
 
     def dibujar_mejoras(self, p):
         """Dibuja las tarjetas de mejora con el color de su rareza; la del mouse se resalta."""
         rects = self.rects_tarjetas()
-        self.texto(p, f"¡NIVEL {self.nivel}!", (p.get_width() // 2, rects[0].top - 34),
+        self.texto(p, f"LEVEL {self.nivel}!", (p.get_width() // 2, rects[0].top - 34),
                    self.fuente_grande, XP_COLOR)
         mouse = self.mouse_en_principal()
         for i, (rect, mejora) in enumerate(zip(rects, self.opciones)):
@@ -1998,7 +1998,7 @@ class Juego:
                 y += 16
             self.texto(p, self.describir_estado(mejora), (rect.centerx, rect.bottom - 17),
                        self.fuente_chica, VIDA_COLOR)
-        self.texto(p, "Clic o 1-2-3 para elegir", (p.get_width() // 2, rects[0].bottom + 16),
+        self.texto(p, "Click or press 1-2-3 to choose", (p.get_width() // 2, rects[0].bottom + 16),
                    self.fuente_chica, GRIS)
 
     def dibujar_hud(self, p):
@@ -2011,8 +2011,8 @@ class Juego:
         s = self.fuente.render(self.formato_tiempo(self.tiempo), True, color_tiempo)
         p.blit(s, (10, 8))
         if jefe:
-            p.blit(self.fuente_chica.render("detenido", True, JEFE_COLOR), (10, 30))
-        s = self.fuente.render(f"Nv {self.nivel}", True, GRIS)
+            p.blit(self.fuente_chica.render("stopped", True, JEFE_COLOR), (10, 30))
+        s = self.fuente.render(f"Lv {self.nivel}", True, GRIS)
         p.blit(s, s.get_rect(midtop=(ancho // 2, 8)))
 
         # Barra de vida del jefe debajo de la línea superior
@@ -2047,7 +2047,7 @@ class Juego:
                     s = self.fuente_chica.render(str(n), True, GRIS)
                     p.blit(s, (x, alto - 47))
                     x += s.get_width() + 6
-        s = self.fuente_chica.render(f"Ventanas {len(self.vistas)}/{VENTANAS_MAX}", True, GRIS)
+        s = self.fuente_chica.render(f"Windows {len(self.vistas)}/{VENTANAS_MAX}", True, GRIS)
         p.blit(s, (8, alto - s.get_height() - 12))
 
         # Barra de experiencia a lo ancho del borde inferior (gris si está penalizada)

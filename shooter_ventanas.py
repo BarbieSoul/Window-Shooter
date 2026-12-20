@@ -19,6 +19,8 @@ los enemigos dan 75% menos de experiencia. Desde el 3er jefe, lo acompañan
 escoltas que lo orbitan. Después de derrotar al primer jefe, los enemigos
 también entran por arriba y por abajo de las ventanas.
 
+Las imágenes (carpeta sprites/) salen de los archivos de Aseprite de arte/.
+
 Enemigos:
     Normal, Rápido, Tanque  -> persiguen a la nave (algunos disparan)
     Kamikaze                -> al acercarse fija tu posición, acelera y explota
@@ -53,6 +55,7 @@ Controles:
 """
 import array
 import collections
+import glob
 import math
 import os
 import random
@@ -118,7 +121,6 @@ RECARGA_ENEMIGA = (180, 260)   # frames entre disparos enemigos (rango al azar)
 KAMIKAZE_DISTANCIA = 170       # a esta distancia fija tu posición y se lanza
 KAMIKAZE_VENTANAS_MIN = 3      # ventanas abiertas (contando la principal) para que aparezcan
 KAMIKAZE_PESO_POR_VENTANA = 6  # peso extra de aparición por cada ventana por encima de ese mínimo
-KAMIKAZE_ROJO = (255, 25, 25)  # color del titileo
 KAMIKAZE_MECHA = 50           # frames desde que se lanza hasta que explota
 KAMIKAZE_VEL_MAX = 8
 KAMIKAZE_ACELERACION = 0.35
@@ -149,6 +151,7 @@ PENALIZACION_XP_JEFE = 0.25    # multiplicador de experiencia mientras el jefe v
 XP_TIRADOR = 2                 # experiencia extra por destruir un enemigo que dispara
 
 DENSIDAD_ESTRELLAS = 1 / 2500  # estrellas por píxel cuadrado del monitor
+PLANETAS = 7                   # planetas de fondo repartidos por el monitor
 
 # peso 0 = nunca sale al azar (aparece por otra regla); tirador = puede salir
 # como tirador; elite = puede salir como élite
@@ -205,12 +208,10 @@ MEJORAS = {
     "division":     dict(titulo="División", desc="Al impactar, la bala se divide en 2",
                          rareza="legendaria", maximo=1),
 }
-# Abreviaturas para la lista de mejoras del HUD
-ABREVIATURAS = {"perforacion": "Perf", "critico": "Crit", "rebote": "Reb", "reaccion": "Cadena",
-                "velocidad": "Vel", "recarga": "Recarga", "division": "Div"}
+# Mejoras que se muestran en el HUD con su ícono y su nivel
+MEJORAS_HUD = ("perforacion", "critico", "rebote", "reaccion", "velocidad", "recarga", "division")
 
 # Colores
-FONDO = (10, 12, 24)
 BLANCO = (240, 240, 240)
 GRIS = (130, 140, 160)
 JUGADOR_COLOR = (90, 200, 250)
@@ -226,8 +227,6 @@ ELITE_COLOR = (255, 210, 60)
 CRITICO_COLOR = (255, 230, 90)
 REACCION_COLOR = (255, 150, 60)
 KAMIKAZE_EXPLOSION = (255, 90, 40)
-TARJETA = (30, 36, 60)
-TARJETA_HOVER = (50, 60, 100)
 BORDE_VENTANA = (45, 55, 85)
 
 
@@ -287,9 +286,85 @@ def cargar_icono():
         return None
 
 
-def rotar_puntos(puntos, angulo, centro):
-    """Rota una lista de puntos (relativos al origen) y los traslada a `centro`."""
-    return [centro + pygame.Vector2(p).rotate(angulo) for p in puntos]
+# --- Sprites ------------------------------------------------------------------
+# Las imágenes están en sprites/ como tiras horizontales de cuadros y salen de
+# los archivos editables de arte/ (ver arte/exportar.lua).
+
+ESCALA_SPRITE = 2      # cada píxel del dibujo ocupa 2x2 en pantalla
+PASO_ANGULO = 5        # grados entre una rotación guardada y la siguiente
+BORDE_MARCO = 16       # esquina fija (en pantalla) de los marcos elásticos
+SPRITES = {}           # nombre -> lista de cuadros ya agrandados
+CACHE_SPRITES = {}     # variantes ya calculadas (rotadas, teñidas, estiradas)
+
+
+def cargar_sprites():
+    """Carga todas las tiras de sprites/ y las separa en cuadros (requiere una ventana abierta)."""
+    if SPRITES:
+        return
+    for archivo in glob.glob(os.path.join(glob.escape(ruta_recurso("sprites")), "*f.png")):
+        nombre, cuadros = os.path.basename(archivo)[:-len("f.png")].rsplit("_", 1)
+        tira = pygame.image.load(archivo).convert_alpha()
+        ancho, alto = tira.get_width() // int(cuadros), tira.get_height()
+        SPRITES[nombre] = [pygame.transform.scale_by(tira.subsurface((i * ancho, 0, ancho, alto)), ESCALA_SPRITE)
+                           for i in range(int(cuadros))]
+    if not SPRITES:
+        raise FileNotFoundError(f"No se encontraron las imágenes en {ruta_recurso('sprites')}")
+
+
+def obtener_sprite(nombre, cuadro=0, angulo=None, tinte=None, tam=None):
+    """Devuelve un cuadro (la animación se repite), opcionalmente teñido, escalado o rotado.
+
+    `tinte` es un color que multiplica al sprite, o "blanco" para el destello
+    de daño. Los resultados se guardan, porque rotar en cada frame sería lento.
+    """
+    cuadros = SPRITES[nombre]
+    cuadro = int(cuadro) % len(cuadros)
+    if angulo is not None:
+        angulo = round(angulo / PASO_ANGULO) * PASO_ANGULO % 360
+    clave = (nombre, cuadro, angulo, tinte, tam)
+    s = CACHE_SPRITES.get(clave)
+    if s is None:
+        s = cuadros[cuadro]
+        if tinte == "blanco":
+            s = s.copy()
+            s.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        elif tinte is not None:
+            s = s.copy()
+            s.fill((*tinte, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        if tam is not None:
+            s = pygame.transform.scale(s, (tam, tam))
+        if angulo:
+            s = pygame.transform.rotate(s, -angulo)  # en pantalla, "y" crece hacia abajo
+        CACHE_SPRITES[clave] = s
+    return s
+
+
+def dibujar_sprite(pantalla, nombre, centro, cuadro=0, angulo=None, tinte=None, tam=None):
+    """Dibuja un sprite centrado en `centro`."""
+    s = obtener_sprite(nombre, cuadro, angulo, tinte, tam)
+    pantalla.blit(s, s.get_rect(center=(round(centro[0]), round(centro[1]))))
+
+
+def dibujar_marco(pantalla, nombre, rect, cuadro=0, borde=BORDE_MARCO):
+    """Dibuja un marco elástico: las esquinas quedan fijas y el resto se estira."""
+    rect = pygame.Rect(rect)
+    clave = ("marco", nombre, cuadro, rect.size)
+    s = CACHE_SPRITES.get(clave)
+    if s is None:
+        origen = SPRITES[nombre][cuadro]
+        s = pygame.Surface(rect.size, pygame.SRCALPHA)
+        borde_y = min(borde, origen.get_height() // 2, rect.height // 2)
+        xs = ((0, borde, 0, borde), (borde, origen.get_width() - 2 * borde, borde, rect.width - 2 * borde),
+              (origen.get_width() - borde, borde, rect.width - borde, borde))
+        ys = ((0, borde_y, 0, borde_y),
+              (borde_y, origen.get_height() - 2 * borde_y, borde_y, rect.height - 2 * borde_y),
+              (origen.get_height() - borde_y, borde_y, rect.height - borde_y, borde_y))
+        for ox, ow, dx, dw in xs:
+            for oy, oh, dy, dh in ys:
+                if min(ow, oh, dw, dh) > 0:
+                    s.blit(pygame.transform.scale(origen.subsurface((ox, oy, ow, oh)), (dw, dh)), (dx, dy))
+        CACHE_SPRITES[clave] = s
+    pantalla.blit(s, rect)
 
 
 def partir_texto(fuente, texto, ancho):
@@ -517,7 +592,6 @@ class Sonidos:
 class Jugador:
     """La nave del jugador: se mueve con WASD, mira hacia el mouse y dispara sola."""
 
-    FORMA = [(16, 0), (-10, -10), (-5, 0), (-10, 10)]  # triángulo con muesca atrás
     RADIO = 10
 
     def __init__(self, centro):
@@ -599,13 +673,12 @@ class Jugador:
     def dibujar(self, pantalla, o):
         """Dibuja la nave con un anillo por capa de escudo; parpadea si es invulnerable."""
         centro = self.pos - o
+        ticks = pygame.time.get_ticks()
         for i in range(self.escudo):
-            pygame.draw.circle(pantalla, ESCUDO_COLOR, centro, 17 + i * 5, 2)
+            dibujar_sprite(pantalla, f"escudo_{i + 1}", centro, ticks // 90)
         if self.invulnerable and (self.invulnerable // 5) % 2:
             return
-        puntos = rotar_puntos(self.FORMA, self.angulo, centro)
-        pygame.draw.polygon(pantalla, JUGADOR_COLOR, puntos)
-        pygame.draw.polygon(pantalla, BLANCO, puntos, 1)
+        dibujar_sprite(pantalla, "jugador", centro, ticks // 70, self.angulo)
 
 
 class Bala:
@@ -632,16 +705,15 @@ class Bala:
         return not limites.inflate(20, 20).collidepoint(self.pos)
 
     def dibujar(self, pantalla, o):
-        """Las balas del jugador son trazos; las enemigas, bolitas (más fáciles de ver)."""
+        """Dibuja la bala según quién la disparó, apuntando hacia donde va."""
         pos = self.pos - o
+        cuadro = pygame.time.get_ticks() // 70
         if self.color == BALA_COLOR:
-            pygame.draw.line(pantalla, self.color, pos - self.vel * 0.6, pos, self.radio)
+            dibujar_sprite(pantalla, "bala", pos, cuadro, self.vel.as_polar()[1])
         elif self.color == BALA_FRANCO_COLOR:
-            pygame.draw.line(pantalla, LINEA_FRANCO_COLOR, pos - self.vel * 1.5, pos, 2)
-            pygame.draw.circle(pantalla, self.color, pos, self.radio)
+            dibujar_sprite(pantalla, "bala_franco", pos, cuadro, self.vel.as_polar()[1])
         else:
-            pygame.draw.circle(pantalla, self.color, pos, self.radio)
-            pygame.draw.circle(pantalla, BLANCO, pos, self.radio, 1)
+            dibujar_sprite(pantalla, "bala_enemiga", pos, cuadro // 2)
 
 
 class Enemigo:
@@ -797,17 +869,6 @@ class Enemigo:
         self.destello = 4
         return self.vida <= 0
 
-    def forma(self):
-        """Puntos del polígono del enemigo (sin rotar), según su tipo."""
-        r = self.radio
-        if self.tipo == "kamikaze":
-            return [(r, 0), (-r, -r * 0.7), (-r * 0.4, 0), (-r, r * 0.7)]  # punta de flecha
-        if self.tipo == "francotirador":
-            return [(r * 1.4, 0), (-r * 0.6, -r * 0.5), (-r * 0.3, 0), (-r * 0.6, r * 0.5)]
-        if self.tipo == "escolta":
-            return [(r, r), (r, -r), (-r, -r), (-r, r)]  # bloque cuadrado
-        return [(r, 0), (0, -r * 0.8), (-r * 0.6, 0), (0, r * 0.8)]  # rombo
-
     def dibujar_linea_apunte(self, pantalla, o):
         """Línea roja del francotirador mientras apunta; parpadea cuando ya está fija."""
         if not self.apuntando:
@@ -827,34 +888,28 @@ class Enemigo:
         """
         centro = self.pos - o
         r = self.radio
+        ticks = pygame.time.get_ticks()
         if self.elite:
-            pulso = 2 * math.sin(pygame.time.get_ticks() / 120)
-            pygame.draw.circle(pantalla, ELITE_COLOR, centro, r + 7 + pulso, 2)
+            dibujar_sprite(pantalla, f"aura_{r}", centro, ticks // 90)
 
-        color = self.color
+        cuadro = ticks // (130 if self.jefe else 80)
+        direccion = self.vel
         if self.tipo == "kamikaze":
             # Titila en rojo intenso siempre; mucho más rápido cuando ya se lanzó
-            periodo = 60 if self.mecha is not None else 160
-            if (pygame.time.get_ticks() // periodo) % 2:
-                color = KAMIKAZE_ROJO
-                pygame.draw.circle(pantalla, KAMIKAZE_ROJO, centro, r + 5, 2)
-        if self.destello:
-            color = BLANCO
-        if self.tipo in ("divisor", "divisor_chico"):
-            # Círculo con una raya: se ve "partible"
-            pygame.draw.circle(pantalla, color, centro, r)
-            pygame.draw.line(pantalla, FONDO, centro - (0, r), centro + (0, r), 2)
-        else:
-            angulo = self.vel.as_polar()[1] if self.vel.length_squared() else 0
-            puntos = rotar_puntos(self.forma(), angulo, centro)
-            pygame.draw.polygon(pantalla, color, puntos)
-            pygame.draw.polygon(pantalla, FONDO, puntos, 1)
+            cuadro = ticks // (60 if self.mecha is not None else 160)
+        elif self.tipo == "francotirador":
+            cuadro = 0
+            if self.apuntando:  # el cañón apunta al blanco y se va cargando
+                direccion = self.dir_apunte
+                cuadro = 1 + min(2, 3 * (FRANCO_APUNTE - self.apuntando) // FRANCO_APUNTE)
+        angulo = direccion.as_polar()[1] if direccion.length_squared() else 0
+        dibujar_sprite(pantalla, self.tipo, centro, cuadro, angulo, "blanco" if self.destello else None)
 
         if self.dispara:
-            pygame.draw.circle(pantalla, BALA_ENEMIGA_COLOR, centro, max(3, r // 3))
+            dibujar_sprite(pantalla, "tirador", centro, ticks // 160)
         if self.jefe:
-            pygame.draw.circle(pantalla, BLANCO, centro, r // 4, 2)  # "ojo" del jefe
-        elif self.vida_max > 1:  # el jefe usa la barra grande del HUD
+            return  # su vida se ve en la barra grande del HUD
+        if self.vida_max > 1:
             ancho = r * 2
             x, y = centro.x - r, centro.y - r - 8
             pygame.draw.rect(pantalla, (60, 20, 30), (x, y, ancho, 3))
@@ -880,7 +935,7 @@ class Particula:
 
     def dibujar(self, pantalla, o):
         """Dibuja la chispa, cada vez más chica."""
-        pygame.draw.circle(pantalla, self.color, self.pos - o, max(1, self.vida // 8))
+        dibujar_sprite(pantalla, "chispa", self.pos - o, 3 - min(3, self.vida // 7), tinte=self.color)
 
 
 class Onda:
@@ -906,6 +961,28 @@ class Onda:
         radio = self.radio_inicial + (self.radio_max - self.radio_inicial) * avance
         grosor = max(1, int(8 * (1 - avance)))
         pygame.draw.circle(pantalla, self.color, self.pos - o, radio, grosor)
+
+
+class Explosion:
+    """Bola de fuego animada. Va en la lista de ondas, porque se actualiza y dibuja igual."""
+
+    DURACION = 24
+
+    def __init__(self, pos, radio):
+        """Crea la explosión en `pos`, ocupando aproximadamente `radio` píxeles."""
+        self.pos = pygame.Vector2(pos)
+        self.tam = int(radio * 2.6)
+        self.vida = self.DURACION
+
+    def actualizar(self):
+        """Avanza la animación. Devuelve True cuando terminó."""
+        self.vida -= 1
+        return self.vida <= 0
+
+    def dibujar(self, pantalla, o):
+        """Dibuja el cuadro que corresponde al momento de la explosión."""
+        cuadro = (self.DURACION - self.vida) * len(SPRITES["explosion"]) // self.DURACION
+        dibujar_sprite(pantalla, "explosion", self.pos - o, cuadro, tam=self.tam)
 
 
 class Vista:
@@ -959,13 +1036,11 @@ class Juego:
         self.fuente_grande = pygame.font.SysFont("arial", 34, bold=True)
         self.fuente_enorme = pygame.font.SysFont("arial", 90, bold=True)
 
-        # Las estrellas cubren todo el monitor: cada ventana muestra las suyas
-        cantidad = int(ancho_esc * alto_esc * DENSIDAD_ESTRELLAS)
-        self.estrellas = [(pygame.Vector2(random.uniform(0, ancho_esc), random.uniform(0, alto_esc)),
-                           random.randint(60, 200)) for _ in range(cantidad)]
-
         pos = ((ancho_esc - TAM_PRINCIPAL[0]) // 2, (alto_esc - TAM_PRINCIPAL[1]) // 2)
         self.vistas = [Vista(TITULO, TAM_PRINCIPAL, pos, principal=True)]
+        self.vistas[0].ventana.get_surface()  # las imágenes se convierten al formato de la ventana
+        cargar_sprites()
+        self.crear_fondo()
         self.arrastrando_volumen = False
         self.mejor_tiempo = cargar_record()  # récord guardado de partidas anteriores
         self.sin_foco = 0
@@ -973,6 +1048,38 @@ class Juego:
         self.sonido = Sonidos()
         self.reiniciar()
         self.estado = "menu"  # el juego espera a que se toque JUGAR
+
+    def crear_fondo(self):
+        """Reparte estrellas y planetas por todo el monitor: cada ventana muestra los suyos."""
+        ancho, alto = self.mundo.size
+        # Cada estrella: posición, sprite (casi todas chicas) y desfase del titileo
+        self.estrellas = [((random.randrange(ancho), random.randrange(alto)),
+                           random.choices(("estrella_1", "estrella_2", "estrella_3"), (80, 16, 4))[0],
+                           random.randrange(4))
+                          for _ in range(int(ancho * alto * DENSIDAD_ESTRELLAS))]
+        self.planetas = []
+        for _ in range(PLANETAS):
+            for _ in range(30):  # varios intentos, para que no queden encimados
+                pos = pygame.Vector2(random.randrange(ancho), random.randrange(alto))
+                if all(pos.distance_to(otra) > 260 for otra, _ in self.planetas):
+                    self.planetas.append((pos, f"planeta_{len(self.planetas) % 3 + 1}"))
+                    break
+
+    def dibujar_fondo(self, p, rect):
+        """Dibuja la nebulosa (en mosaico), los planetas y las estrellas de esta ventana."""
+        nebulosa = SPRITES["fondo"][0]
+        lado = nebulosa.get_width()
+        for x in range(-(rect.left % lado), rect.width, lado):
+            for y in range(-(rect.top % lado), rect.height, lado):
+                p.blit(nebulosa, (x, y))
+        zona = rect.inflate(140, 140)
+        for pos, nombre in self.planetas:
+            if zona.collidepoint(pos):
+                dibujar_sprite(p, nombre, pos - pygame.Vector2(rect.topleft))
+        cuadro = pygame.time.get_ticks() // 350
+        for pos, nombre, desfase in self.estrellas:
+            if rect.collidepoint(pos):
+                dibujar_sprite(p, nombre, (pos[0] - rect.left, pos[1] - rect.top), cuadro + desfase)
 
     @property
     def principal(self):
@@ -1260,7 +1367,7 @@ class Juego:
         n = len(self.opciones)
         separacion = 10
         ancho = min(170, (ancho_v - 20 - separacion * (n - 1)) // n)
-        alto = 140
+        alto = 176  # ícono, título, descripción y valor
         x = (ancho_v - (ancho * n + separacion * (n - 1))) // 2
         y = alto_v // 2 - alto // 2 + 10
         return [pygame.Rect(x + i * (ancho + separacion), y, ancho, alto) for i in range(n)]
@@ -1476,6 +1583,7 @@ class Juego:
         penalizado = not e.jefe and self.jefe_vivo
         self.xp_pendiente += e.xp * (PENALIZACION_XP_JEFE if penalizado else 1)
         self.explotar(e.pos, ELITE_COLOR if e.elite else e.color, 60 if e.jefe else 14)
+        self.ondas.append(Explosion(e.pos, e.radio * (2.2 if e.jefe else 1.5)))
         if e.jefe:
             self.sonido.play("jefe_muere")
         elif e.elite:
@@ -1511,6 +1619,7 @@ class Juego:
             pos = self.explosiones.pop()
             self.sonido.play("reaccion")
             self.ondas.append(Onda(pos, radio, REACCION_COLOR, duracion=16, radio_inicial=6))
+            self.ondas.append(Explosion(pos, radio * 0.8))
             for e in list(self.enemigos):
                 if e.vida > 0 and e.pos.distance_to(pos) < radio + e.radio:
                     if e.recibir_disparo(nivel):
@@ -1521,6 +1630,7 @@ class Juego:
         e.vida = 0
         self.sonido.play("kamikaze_boom")
         self.ondas.append(Onda(e.pos, KAMIKAZE_RADIO, KAMIKAZE_EXPLOSION, duracion=18, radio_inicial=8))
+        self.ondas.append(Explosion(e.pos, KAMIKAZE_RADIO))
         self.explotar(e.pos, e.color, 20)
         if e.pos.distance_to(self.jugador.pos) < KAMIKAZE_RADIO + Jugador.RADIO:
             self.golpear_jugador()
@@ -1701,6 +1811,7 @@ class Juego:
                 if self.golpear_jugador() and not e.resiste_choque and e.vida > 0:
                     e.vida = 0
                     self.explotar(e.pos, e.color)
+                    self.ondas.append(Explosion(e.pos, e.radio * 1.5))
                     self.sonido.play("kamikaze_boom" if e.tipo == "kamikaze" else "muerte")
         for b in self.balas_enemigas[:]:
             if b.pos.distance_to(jugador.pos) < b.radio + Jugador.RADIO:
@@ -1711,6 +1822,7 @@ class Juego:
 
         if jugador.vidas <= 0:
             self.explotar(jugador.pos, JUGADOR_COLOR, 40)
+            self.ondas.append(Explosion(jugador.pos, 45))
             self.estado = "fin"
             self.nuevo_record = self.tiempo > self.mejor_tiempo
             if self.nuevo_record:
@@ -1746,10 +1858,7 @@ class Juego:
             o = pygame.Vector2(rect.topleft)
             zona = rect.inflate(80, 80)  # solo se dibuja lo que está cerca de esta ventana
 
-            p.fill(FONDO)
-            for pos, brillo in self.estrellas:
-                if rect.collidepoint(pos):
-                    p.set_at((int(pos.x - o.x), int(pos.y - o.y)), (brillo, brillo, brillo))
+            self.dibujar_fondo(p, rect)
             # Las líneas de apunte cruzan ventanas, así que se dibujan aunque el
             # francotirador esté lejos de esta ventana
             for e in francotiradores:
@@ -1788,9 +1897,7 @@ class Juego:
                 mitad_y / abs(direccion.y) if direccion.y else float("inf"))
         punta = centro + direccion * t - pygame.Vector2(rect.topleft)
         angulo = direccion.as_polar()[1]
-        puntos = rotar_puntos([(10, 0), (-8, -8), (-8, 8)], angulo, punta)
-        pygame.draw.polygon(p, JUGADOR_COLOR, puntos)
-        pygame.draw.polygon(p, BLANCO, puntos, 1)
+        dibujar_sprite(p, "flecha", punta, pygame.time.get_ticks() // 200, angulo)
 
     def dibujar_carteles(self, p, es_principal):
         """Dibuja pausa, cuenta regresiva, mejoras y game over según el estado.
@@ -1832,8 +1939,7 @@ class Juego:
     def dibujar_menu(self, p, centro):
         """Pantalla inicial: título, récord guardado, botón JUGAR y controles."""
         cx, cy = centro
-        self.texto(p, "WINDOW", (cx, cy - 135), self.fuente, XP_COLOR)
-        self.texto(p, "SHOOTER", (cx, cy - 105), self.fuente_grande, JUGADOR_COLOR)
+        dibujar_sprite(p, "logo", (cx, cy - 122))
         if self.mejor_tiempo:
             self.texto(p, f"Récord: {self.formato_tiempo(self.mejor_tiempo)}", (cx, cy - 60),
                        color=ELITE_COLOR)
@@ -1843,8 +1949,7 @@ class Juego:
         mouse = self.mouse_en_principal()
         boton = self.rect_boton()
         encima = boton.collidepoint(mouse)
-        pygame.draw.rect(p, TARJETA_HOVER if encima else TARJETA, boton, border_radius=10)
-        pygame.draw.rect(p, BLANCO if encima else XP_COLOR, boton, 2, border_radius=10)
+        dibujar_marco(p, "boton", boton, int(encima))
         self.texto(p, "JUGAR", boton.center, self.fuente_grande if encima else self.fuente)
 
         # Barra de volumen: riel, parte llena y una perilla que se arrastra
@@ -1857,13 +1962,13 @@ class Juego:
             etiqueta = f"Volumen: {round(volumen * 100)}%"
         self.texto(p, etiqueta, (cx, barra.top - 16), self.fuente_media, GRIS if silenciado else BLANCO)
         activa = self.arrastrando_volumen or barra.inflate(24, 24).collidepoint(mouse)
-        pygame.draw.rect(p, (30, 40, 60), barra, border_radius=4)
-        lleno = barra.copy()
-        lleno.width = round(barra.width * volumen)
-        pygame.draw.rect(p, GRIS if silenciado else XP_COLOR, lleno, border_radius=4)
-        perilla = (barra.left + barra.width * volumen, barra.centery)
-        pygame.draw.circle(p, BLANCO, perilla, 10 if activa else 8)
-        pygame.draw.circle(p, XP_COLOR, perilla, 10 if activa else 8, 2)
+        riel = barra.inflate(0, 4)
+        dibujar_marco(p, "riel", riel, 0, borde=8)
+        lleno = pygame.Rect(riel.left, riel.top, round(riel.width * volumen), riel.height)
+        if lleno.width >= 16 and not silenciado:  # más angosto queda tapado por la perilla
+            dibujar_marco(p, "riel", lleno, 1, borde=8)
+        dibujar_sprite(p, "perilla", (barra.left + barra.width * volumen, barra.centery), int(activa),
+                       tinte=GRIS if silenciado else None)
         self.texto(p, "−", (barra.left - 16, barra.centery - 1), self.fuente, GRIS)
         self.texto(p, "+", (barra.right + 16, barra.centery - 1), self.fuente, GRIS)
 
@@ -1878,20 +1983,20 @@ class Juego:
         mouse = self.mouse_en_principal()
         for i, (rect, mejora) in enumerate(zip(rects, self.opciones)):
             rareza = RAREZAS[self.rareza(mejora)]
-            color = TARJETA_HOVER if rect.collidepoint(mouse) else TARJETA
-            pygame.draw.rect(p, color, rect, border_radius=8)
-            pygame.draw.rect(p, rareza["color"], rect, 2, border_radius=8)
-            self.texto(p, f"[{i + 1}] {rareza['nombre']}", (rect.centerx, rect.top + 14),
+            dibujar_marco(p, f"marco_{self.rareza(mejora)}", rect, int(rect.collidepoint(mouse)))
+            self.texto(p, f"[{i + 1}] {rareza['nombre']}", (rect.centerx, rect.top + 16),
                        self.fuente_chica, rareza["color"])
+            dibujar_sprite(p, f"mejora_{mejora}", (rect.centerx, rect.top + 46))
             # Si el título no entra con la fuente normal, se usa una más chica
             titulo = MEJORAS[mejora]["titulo"]
-            fuente = self.fuente if self.fuente.size(titulo)[0] <= rect.width - 10 else self.fuente_media
-            self.texto(p, titulo, (rect.centerx, rect.top + 36), fuente)
-            y = rect.top + 60
-            for linea in partir_texto(self.fuente_chica, MEJORAS[mejora]["desc"], rect.width - 12):
+            fuente = next((f for f in (self.fuente, self.fuente_media) if f.size(titulo)[0] <= rect.width - 16),
+                          self.fuente_chica)
+            self.texto(p, titulo, (rect.centerx, rect.top + 78), fuente)
+            y = rect.top + 98
+            for linea in partir_texto(self.fuente_chica, MEJORAS[mejora]["desc"], rect.width - 16):
                 self.texto(p, linea, (rect.centerx, y), self.fuente_chica)
                 y += 16
-            self.texto(p, self.describir_estado(mejora), (rect.centerx, rect.bottom - 16),
+            self.texto(p, self.describir_estado(mejora), (rect.centerx, rect.bottom - 17),
                        self.fuente_chica, VIDA_COLOR)
         self.texto(p, "Clic o 1-2-3 para elegir", (p.get_width() // 2, rects[0].bottom + 16),
                    self.fuente_chica, GRIS)
@@ -1921,22 +2026,27 @@ class Juego:
             pygame.draw.rect(p, BLANCO, barra, 1)
 
         for i in range(self.jugador.vidas):
-            pygame.draw.rect(p, VIDA_COLOR, (ancho - 20 - i * 16, 12, 10, 14), border_radius=2)
-        # Capas de escudo: un anillo por capa, debajo de las vidas
+            dibujar_sprite(p, "vida", (ancho - 17 - i * 21, 18))
+        # Capas de escudo, debajo de las vidas
         for i in range(self.jugador.escudo):
-            pygame.draw.circle(p, ESCUDO_COLOR, (ancho - 15 - i * 16, 36), 5, 2)
+            dibujar_sprite(p, "escudo_icono", (ancho - 17 - i * 21, 40))
         # Progreso de la "Recarga de escudo"
         if self.niveles["recarga"] and self.jugador.escudo < ESCUDO_MAX:
             total = RECARGA_ESCUDO_SEG[self.niveles["recarga"] - 1] * FPS
-            pygame.draw.rect(p, (30, 50, 50), (ancho - 58, 46, 48, 3))
-            pygame.draw.rect(p, ESCUDO_COLOR, (ancho - 58, 46, 48 * self.progreso_recarga / total, 3))
+            pygame.draw.rect(p, (30, 50, 50), (ancho - 58, 53, 48, 3))
+            pygame.draw.rect(p, ESCUDO_COLOR, (ancho - 58, 53, 48 * self.progreso_recarga / total, 3))
 
         # Mejoras especiales obtenidas, con su nivel
-        partes = [f"{ABREVIATURAS[m]} {n}" if MEJORAS[m].get("maximo", 1) > 1 else ABREVIATURAS[m]
-                  for m, n in self.niveles.items() if m in ABREVIATURAS and n]
-        if partes:
-            s = self.fuente_chica.render("  ".join(partes), True, GRIS)
-            p.blit(s, (8, alto - s.get_height() - 28))
+        x = 8
+        for m, n in self.niveles.items():
+            if m in MEJORAS_HUD and n:
+                icono = obtener_sprite(f"mejora_{m}", tam=18)
+                p.blit(icono, (x, alto - 48))
+                x += 20
+                if MEJORAS[m].get("maximo", 1) > 1:
+                    s = self.fuente_chica.render(str(n), True, GRIS)
+                    p.blit(s, (x, alto - 47))
+                    x += s.get_width() + 6
         s = self.fuente_chica.render(f"Ventanas {len(self.vistas)}/{VENTANAS_MAX}", True, GRIS)
         p.blit(s, (8, alto - s.get_height() - 12))
 
